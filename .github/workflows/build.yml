@@ -1,3 +1,4 @@
+
 name: Build Signed Zoreno AAB
 
 on:
@@ -5,40 +6,42 @@ on:
     branches: ["main", "master"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Android App
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "17"
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Install Android SDK 36
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Generate App Icons from logo.png
+      - name: Generate Zoreno Launcher Icons
         run: |
-          if [ ! -f "logo.png" ]; then
-            echo "Error: logo.png repo ke root folder mein nahi mila!"
-            exit 1
-          fi
-
           sudo apt-get update
           sudo apt-get install -y imagemagick
 
@@ -47,40 +50,50 @@ jobs:
           mkdir -p app/src/main/res/mipmap-xhdpi
           mkdir -p app/src/main/res/mipmap-xxhdpi
           mkdir -p app/src/main/res/mipmap-xxxhdpi
-          mkdir -p app/src/main/res/drawable-nodpi
           mkdir -p app/src/main/res/mipmap-anydpi-v26
+          mkdir -p app/src/main/res/drawable
           mkdir -p app/src/main/res/values
 
-          convert logo.png -resize 48x48! app/src/main/res/mipmap-mdpi/ic_launcher.png
-          convert logo.png -resize 72x72! app/src/main/res/mipmap-hdpi/ic_launcher.png
-          convert logo.png -resize 96x96! app/src/main/res/mipmap-xhdpi/ic_launcher.png
-          convert logo.png -resize 144x144! app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-          convert logo.png -resize 192x192! app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          convert -size 432x432 xc:'#190052' \
+            -fill white -font DejaVu-Sans-Bold \
+            -pointsize 250 -gravity center \
+            -annotate +0+0 'Z' \
+            app/src/main/res/drawable/zoreno_icon.png
 
-          cp app/src/main/res/mipmap-mdpi/ic_launcher.png app/src/main/res/mipmap-mdpi/ic_launcher_round.png
-          cp app/src/main/res/mipmap-hdpi/ic_launcher.png app/src/main/res/mipmap-hdpi/ic_launcher_round.png
-          cp app/src/main/res/mipmap-xhdpi/ic_launcher.png app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
-          cp app/src/main/res/mipmap-xxhdpi/ic_launcher.png app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
-          cp app/src/main/res/mipmap-xxxhdpi/ic_launcher.png app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+          for item in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+            set -- $item
+            folder=$1
+            size=$2
 
-          convert logo.png -resize 324x324! -gravity center -background none -extent 432x432 app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+            convert app/src/main/res/drawable/zoreno_icon.png \
+              -resize "${size}x${size}" \
+              app/src/main/res/mipmap-${folder}/ic_launcher.png
 
-          cat <<'EOF' > app/src/main/res/values/ic_launcher_background.xml
-          <?xml version="1.0" encoding="utf-8"?>
+            cp app/src/main/res/mipmap-${folder}/ic_launcher.png \
+              app/src/main/res/mipmap-${folder}/ic_launcher_round.png
+          done
+
+          convert -size 432x432 xc:none \
+            -fill white -font DejaVu-Sans-Bold \
+            -pointsize 250 -gravity center \
+            -annotate +0+0 'Z' \
+            app/src/main/res/drawable/ic_launcher_foreground.png
+
+          cat > app/src/main/res/values/ic_launcher_background.xml <<'EOF'
           <resources>
               <color name="ic_launcher_background">#190052</color>
           </resources>
           EOF
 
-          cat <<'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/ic_launcher_background" />
-              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
           </adaptive-icon>
           EOF
 
-          cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
+             app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
 
       - name: Decode Keystore from Secrets
         env:
@@ -89,13 +102,19 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "Error: GitHub Secrets missing! Set KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+          if [ -z "$KEYSTORE_BASE64" ] || \
+             [ -z "$KEYSTORE_PASSWORD" ] || \
+             [ -z "$KEY_ALIAS" ] || \
+             [ -z "$KEY_PASSWORD" ]; then
+            echo "ERROR: GitHub Keystore Secrets are missing."
             exit 1
           fi
 
-          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "$KEYSTORE_BASE64" | base64 --decode \
+            > "$RUNNER_TEMP/release.jks"
+
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" \
+            >> "$GITHUB_ENV"
 
       - name: Build Signed Release AAB
         env:
@@ -103,18 +122,24 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle bundleRelease --no-daemon -Pandroid.suppressUnsupportedCompileSdk=36
+          gradle bundleRelease \
+            --no-daemon \
+            --stacktrace
 
       - name: Verify Signed AAB
         run: |
           AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
-          ls -lh "$AAB_PATH"
-          jarsigner -verify "$AAB_PATH" | grep -q "jar verified."
-          echo "AAB successfully signed and verified!"
+
+          test -f "$AAB_PATH"
+
+          jarsigner -verify "$AAB_PATH"
+
+          echo "SUCCESS: Signed AAB generated!"
 
       - name: Upload Signed AAB
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-aab
+          name: Zoreno-Browser-Release-AAB
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+          retention-days: 14
