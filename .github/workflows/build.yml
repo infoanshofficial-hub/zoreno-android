@@ -1,5 +1,4 @@
-
-name: Build Zoreno Browser AAB and APK
+name: Build Zoreno Browser Dummy AAB and APK
 
 on:
   push:
@@ -91,62 +90,36 @@ jobs:
           cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
              app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
 
-      - name: Generate or Load Signing Keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Generate Fresh Signing Keystore
         run: |
           KEYSTORE="$RUNNER_TEMP/zoreno-upload.jks"
           INFO="keystore-info.txt"
 
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "Loading existing Zoreno Keystore..."
+          PASS=$(openssl rand -hex 24)
+          ALIAS="zoreno_upload"
 
-            if [ -z "$KEYSTORE_PASSWORD" ] || \
-               [ -z "$KEY_ALIAS" ] || \
-               [ -z "$KEY_PASSWORD" ]; then
-              echo "ERROR: Incomplete signing secrets."
-              exit 1
-            fi
-
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-
-          else
-            echo "Generating new Zoreno Keystore..."
-
-            STORE_PASS=$(openssl rand -hex 24)
-            KEY_PASS=$(openssl rand -hex 24)
-            ALIAS="zoreno_upload"
-
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storepass "$STORE_PASS" \
-              -keypass "$KEY_PASS" \
-              -alias "$ALIAS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Zoreno Browser, OU=Toko Platforms, O=Toko Platforms, L=Varanasi, ST=Uttar Pradesh, C=IN"
-
-            KEYSTORE_PASSWORD="$STORE_PASS"
-            KEY_PASSWORD="$KEY_PASS"
-            KEY_ALIAS="$ALIAS"
-          fi
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" \
+            -storepass "$PASS" \
+            -keypass "$PASS" \
+            -alias "$ALIAS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Zoreno Browser, OU=Toko Platforms, O=Toko Platforms, L=Varanasi, ST=Uttar Pradesh, C=IN"
 
           echo "KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
-          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
 
           {
             echo "ZORENO BROWSER SIGNING BACKUP"
             echo "Keystore: zoreno-upload.jks"
-            echo "Alias: $KEY_ALIAS"
-            echo "Keystore Password: $KEYSTORE_PASSWORD"
-            echo "Key Password: $KEY_PASSWORD"
-            echo "IMPORTANT: Keep this file private."
+            echo "Alias: $ALIAS"
+            echo "Keystore Password: $PASS"
+            echo "Key Password: $PASS"
+            echo "IMPORTANT: Save this file safely for future Play Store updates."
           } > "$INFO"
 
       - name: Build Signed AAB and APK
@@ -164,16 +137,14 @@ jobs:
           test -f "$APK"
 
           jarsigner -verify "$AAB"
-
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
-            verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
 
           echo "AAB and APK verification successful!"
 
       - name: Upload AAB APK and Keystore Backup
         uses: actions/upload-artifact@v4
         with:
-          name: Zoreno-Browser-Release-Files
+          name: Zoreno-Browser-PreReg-Files
           path: |
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/apk/release/app-release.apk
