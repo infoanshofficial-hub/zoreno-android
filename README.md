@@ -1,1 +1,0 @@
-# zoreno-android
